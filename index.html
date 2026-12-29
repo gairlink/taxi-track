@@ -10,7 +10,8 @@
   #map{height:100%}
   #panel{position:fixed;left:12px;right:12px;bottom:12px;z-index:1000;background:rgba(20,20,20,.92);color:#fff;border-radius:16px;padding:14px 16px;font-size:17px;line-height:1.5}
   #panel b{color:#ffd400}
-  .car{font-size:34px;text-align:center;line-height:1}
+  .arrow{width:40px;height:40px;display:flex;align-items:center;justify-content:center}
+  .arrow div{width:0;height:0;border-left:13px solid transparent;border-right:13px solid transparent;border-bottom:34px solid #ffd400;filter:drop-shadow(0 0 3px rgba(0,0,0,.8))}
   .me{width:18px;height:18px;border-radius:50%;background:#2196f3;border:3px solid #fff;box-shadow:0 0 8px rgba(0,0,0,.6)}
 </style>
 </head>
@@ -24,7 +25,10 @@ var id = new URLSearchParams(location.search).get("id");
 var panel = document.getElementById("panel");
 var map = L.map("map").setView([43.73, 10.81], 13);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19}).addTo(map);
-var carIcon = L.divIcon({className: "", html: "<div class='car'>🚕</div>", iconSize: [40,40], iconAnchor: [20,20]});
+var heading = 0;
+function carIcon() {
+  return L.divIcon({className: "", html: "<div class='arrow' style='transform:rotate(" + heading + "deg)'><div></div></div>", iconSize: [40,40], iconAnchor: [20,20]});
+}
 var meIcon = L.divIcon({className: "", html: "<div class='me'></div>", iconSize: [24,24], iconAnchor: [12,12]});
 var car = null, me = null, line = null;
 var carPos = null, myPos = null, fitted = false;
@@ -38,10 +42,18 @@ function distanceKm(a, b) {
   return 2 * R * Math.asin(Math.sqrt(s));
 }
 
+function bearing(a, b) {
+  var dLng = (b[1]-a[1]) * Math.PI/180;
+  var y = Math.sin(dLng) * Math.cos(b[0]*Math.PI/180);
+  var x = Math.cos(a[0]*Math.PI/180)*Math.sin(b[0]*Math.PI/180) -
+          Math.sin(a[0]*Math.PI/180)*Math.cos(b[0]*Math.PI/180)*Math.cos(dLng);
+  return (Math.atan2(y, x) * 180/Math.PI + 360) % 360;
+}
+
 function draw() {
   if (carPos) {
-    if (!car) car = L.marker(carPos, {icon: carIcon}).addTo(map);
-    else car.setLatLng(carPos);
+    if (!car) car = L.marker(carPos, {icon: carIcon()}).addTo(map);
+    else { car.setLatLng(carPos); car.setIcon(carIcon()); }
   }
   if (myPos) {
     if (!me) me = L.marker(myPos, {icon: meIcon}).addTo(map);
@@ -103,6 +115,8 @@ function load() {
       if (d.status === "finished") { panel.textContent = "✅ მგზავრობა დასრულდა"; return; }
       var newPos = [d.lat, d.lng];
       var at = d.updatedAt || Date.now();
+      if (prevPos && distanceKm(prevPos, newPos) > 0.005) heading = bearing(prevPos, newPos);
+      if (d.heading !== undefined && d.heading !== null && d.heading >= 0) heading = d.heading;
       if (d.speed && d.speed > 0) {
         speedKmh = d.speed;
       } else if (prevPos && at > prevAt) {
@@ -114,8 +128,8 @@ function load() {
       if (Date.now() - at > 30000) {
         speedKmh = 0;
         panel.innerHTML = "⚠️ კავშირი გაწყდა, ბოლო პოზიცია ჩანს";
-        if (!car) car = L.marker(carPos, {icon: carIcon}).addTo(map);
-        else car.setLatLng(carPos);
+        if (!car) car = L.marker(carPos, {icon: carIcon()}).addTo(map);
+        else { car.setLatLng(carPos); car.setIcon(carIcon()); }
         return;
       }
       draw();
