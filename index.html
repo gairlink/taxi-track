@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ცოცხალი რუკა</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+html,body{margin:0;height:100%;font-family:sans-serif}
+#map{position:absolute;inset:0}
+#info{position:absolute;left:12px;right:12px;bottom:16px;z-index:1000;background:#fff;border-radius:14px;padding:14px;box-shadow:0 4px 18px rgba(0,0,0,.25);font-size:17px;text-align:center}
+.car{font-size:34px;line-height:34px;text-align:center}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="info">იტვირთება…</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+var DB="https://taxi-pro-afec4-default-rtdb.europe-west1.firebasedatabase.app";
+var id=new URLSearchParams(location.search).get("id");
+var info=document.getElementById("info");
+var map=L.map("map").setView([43.72,10.85],13);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap"}).addTo(map);
+var marker=null,first=true,timer=null;
+function stop(t){if(timer)clearInterval(timer);info.textContent=t;}
+function load(){
+ if(!id){stop("ლინკი არასწორია");return;}
+ fetch(DB+"/tracks/"+encodeURIComponent(id)+".json")
+ .then(function(r){return r.json();})
+ .then(function(d){
+  if(!d){info.textContent="მანქანა ჯერ არ გამოსულა…";return;}
+  if(d.status==="finished"||d.status==="cancelled"){stop("მგზავრობა დასრულებულია");return;}
+  if(typeof d.lat!=="number"||typeof d.lng!=="number"){info.textContent="მანქანა ჯერ არ გამოსულა…";return;}
+  var h=(typeof d.heading==="number")?d.heading:0;
+  var icon=L.divIcon({className:"",html:'<div class="car" style="transform:rotate('+h+'deg)">🚕</div>',iconSize:[34,34],iconAnchor:[17,17]});
+  if(!marker)marker=L.marker([d.lat,d.lng],{icon:icon}).addTo(map);
+  else{marker.setLatLng([d.lat,d.lng]);marker.setIcon(icon);}
+  if(first){map.setView([d.lat,d.lng],16);first=false;}else map.panTo([d.lat,d.lng]);
+  if(Date.now()-(d.updatedAt||0)>30000)info.textContent="კავშირი დროებით გაწყდა";
+  else info.textContent="მანქანა გზაშია · "+Math.round((d.speed||0)*3.6)+" კმ/სთ";
+ })
+ .catch(function(){info.textContent="კავშირი დროებით გაწყდა";});
+}
+load();timer=setInterval(load,3000);
+</script>
+</body>
+</html>
