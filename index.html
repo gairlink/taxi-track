@@ -29,6 +29,14 @@ var meIcon = L.divIcon({className: "", html: "<div class='me'></div>", iconSize:
 var car = null, me = null, line = null;
 var carPos = null, myPos = null, fitted = false;
 var routeKm = null, routeMin = null, lastRouteAt = 0, routeBusy = false;
+var speedKmh = 0, prevPos = null, prevAt = 0;
+
+function distanceKm(a, b) {
+  var R = 6371, dLat = (b[0]-a[0]) * Math.PI/180, dLng = (b[1]-a[1]) * Math.PI/180;
+  var s = Math.sin(dLat/2)*Math.sin(dLat/2) +
+          Math.cos(a[0]*Math.PI/180)*Math.cos(b[0]*Math.PI/180)*Math.sin(dLng/2)*Math.sin(dLng/2);
+  return 2 * R * Math.asin(Math.sqrt(s));
+}
 
 function draw() {
   if (carPos) {
@@ -42,14 +50,16 @@ function draw() {
   if (carPos && myPos) {
     if (!fitted) { map.fitBounds([carPos, myPos], {padding: [50,50]}); fitted = true; }
     if (routeKm !== null) {
-      panel.innerHTML = "🚕 მანძილი: <b>" + routeKm.toFixed(1) + " კმ</b><br>⏱️ სავარაუდო მისვლა: <b>" + routeMin + " წთ</b>";
+      panel.innerHTML = "🚕 მანძილი: <b>" + routeKm.toFixed(1) + " კმ</b><br>" +
+        "🏎️ სიჩქარე: <b>" + Math.round(speedKmh) + " კმ/სთ</b><br>" +
+        "⏱️ სავარაუდო მისვლა: <b>" + routeMin + " წთ</b>";
     } else {
-      panel.innerHTML = "🚕 მარშრუტი ითვლება…";
+      panel.innerHTML = "🚕 მარშრუტი ითვლება…<br>🏎️ სიჩქარე: <b>" + Math.round(speedKmh) + " კმ/სთ</b>";
     }
     loadRoute();
   } else if (carPos) {
     if (!fitted) { map.setView(carPos, 15); fitted = true; }
-    panel.innerHTML = "🚕 მანქანა გზაშია<br>📍 თქვენი პოზიციისთვის ნებართვა მიეცით";
+    panel.innerHTML = "🚕 მანქანა გზაშია<br>🏎️ სიჩქარე: <b>" + Math.round(speedKmh) + " კმ/სთ</b><br>📍 თქვენი პოზიციისთვის ნებართვა მიეცით";
   }
 }
 
@@ -91,8 +101,18 @@ function load() {
     .then(function(d) {
       if (!d) { panel.textContent = "მანქანა ჯერ არ გამოჩენილა…"; return; }
       if (d.status === "finished") { panel.textContent = "✅ მგზავრობა დასრულდა"; return; }
-      carPos = [d.lat, d.lng];
-      if (Date.now() - (d.updatedAt || 0) > 30000) {
+      var newPos = [d.lat, d.lng];
+      var at = d.updatedAt || Date.now();
+      if (d.speed && d.speed > 0) {
+        speedKmh = d.speed;
+      } else if (prevPos && at > prevAt) {
+        var kmh = distanceKm(prevPos, newPos) / ((at - prevAt) / 3600000);
+        if (kmh < 200) speedKmh = kmh;
+      }
+      if (!prevPos || at !== prevAt) { prevPos = newPos; prevAt = at; }
+      carPos = newPos;
+      if (Date.now() - at > 30000) {
+        speedKmh = 0;
         panel.innerHTML = "⚠️ კავშირი გაწყდა, ბოლო პოზიცია ჩანს";
         if (!car) car = L.marker(carPos, {icon: carIcon}).addTo(map);
         else car.setLatLng(carPos);
