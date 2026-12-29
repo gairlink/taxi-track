@@ -3,46 +3,107 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ცოცხალი რუკა</title>
+<title>TAXI PRO — ცოცხალი მდებარეობა</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-html,body{margin:0;height:100%;font-family:sans-serif}
-#map{position:absolute;inset:0}
-#info{position:absolute;left:12px;right:12px;bottom:16px;z-index:1000;background:#fff;border-radius:14px;padding:14px;box-shadow:0 4px 18px rgba(0,0,0,.25);font-size:17px;text-align:center}
-.car{font-size:34px;line-height:34px;text-align:center}
+  html,body{margin:0;height:100%;font-family:sans-serif;background:#111}
+  #map{height:100%}
+  #panel{position:fixed;left:12px;right:12px;bottom:12px;z-index:1000;background:rgba(20,20,20,.92);color:#fff;border-radius:16px;padding:14px 16px;font-size:17px;line-height:1.5}
+  #panel b{color:#ffd400}
+  .car{font-size:34px;text-align:center;line-height:1}
+  .me{width:18px;height:18px;border-radius:50%;background:#2196f3;border:3px solid #fff;box-shadow:0 0 8px rgba(0,0,0,.6)}
 </style>
 </head>
 <body>
 <div id="map"></div>
-<div id="info">იტვირთება…</div>
+<div id="panel">მანქანა ჯერ არ გამოჩენილა…</div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-var DB="https://taxi-pro-afec4-default-rtdb.europe-west1.firebasedatabase.app";
-var id=new URLSearchParams(location.search).get("id");
-var info=document.getElementById("info");
-var map=L.map("map").setView([43.72,10.85],13);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap"}).addTo(map);
-var marker=null,first=true,timer=null;
-function stop(t){if(timer)clearInterval(timer);info.textContent=t;}
-function load(){
- if(!id){stop("ლინკი არასწორია");return;}
- fetch(DB+"/tracks/"+encodeURIComponent(id)+".json")
- .then(function(r){return r.json();})
- .then(function(d){
-  if(!d){info.textContent="მანქანა ჯერ არ გამოსულა…";return;}
-  if(d.status==="finished"||d.status==="cancelled"){stop("მგზავრობა დასრულებულია");return;}
-  if(typeof d.lat!=="number"||typeof d.lng!=="number"){info.textContent="მანქანა ჯერ არ გამოსულა…";return;}
-  var h=(typeof d.heading==="number")?d.heading:0;
-  var icon=L.divIcon({className:"",html:'<div class="car" style="transform:rotate('+h+'deg)">🚕</div>',iconSize:[34,34],iconAnchor:[17,17]});
-  if(!marker)marker=L.marker([d.lat,d.lng],{icon:icon}).addTo(map);
-  else{marker.setLatLng([d.lat,d.lng]);marker.setIcon(icon);}
-  if(first){map.setView([d.lat,d.lng],16);first=false;}else map.panTo([d.lat,d.lng]);
-  if(Date.now()-(d.updatedAt||0)>30000)info.textContent="კავშირი დროებით გაწყდა";
-  else info.textContent="მანქანა გზაშია · "+Math.round((d.speed||0)*3.6)+" კმ/სთ";
- })
- .catch(function(){info.textContent="კავშირი დროებით გაწყდა";});
+var DB = "https://taxi-pro-afec4-default-rtdb.europe-west1.firebasedatabase.app";
+var id = new URLSearchParams(location.search).get("id");
+var panel = document.getElementById("panel");
+var map = L.map("map").setView([43.73, 10.81], 13);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19}).addTo(map);
+var carIcon = L.divIcon({className: "", html: "<div class='car'>🚕</div>", iconSize: [40,40], iconAnchor: [20,20]});
+var meIcon = L.divIcon({className: "", html: "<div class='me'></div>", iconSize: [24,24], iconAnchor: [12,12]});
+var car = null, me = null, line = null;
+var carPos = null, myPos = null, fitted = false;
+var routeKm = null, routeMin = null, lastRouteAt = 0, routeBusy = false;
+
+function draw() {
+  if (carPos) {
+    if (!car) car = L.marker(carPos, {icon: carIcon}).addTo(map);
+    else car.setLatLng(carPos);
+  }
+  if (myPos) {
+    if (!me) me = L.marker(myPos, {icon: meIcon}).addTo(map);
+    else me.setLatLng(myPos);
+  }
+  if (carPos && myPos) {
+    if (!fitted) { map.fitBounds([carPos, myPos], {padding: [50,50]}); fitted = true; }
+    if (routeKm !== null) {
+      panel.innerHTML = "🚕 მანძილი: <b>" + routeKm.toFixed(1) + " კმ</b><br>⏱️ სავარაუდო მისვლა: <b>" + routeMin + " წთ</b>";
+    } else {
+      panel.innerHTML = "🚕 მარშრუტი ითვლება…";
+    }
+    loadRoute();
+  } else if (carPos) {
+    if (!fitted) { map.setView(carPos, 15); fitted = true; }
+    panel.innerHTML = "🚕 მანქანა გზაშია<br>📍 თქვენი პოზიციისთვის ნებართვა მიეცით";
+  }
 }
-load();timer=setInterval(load,3000);
+
+function loadRoute() {
+  if (!carPos || !myPos || routeBusy) return;
+  if (Date.now() - lastRouteAt < 10000) return;
+  lastRouteAt = Date.now();
+  routeBusy = true;
+  var url = "https://router.project-osrm.org/route/v1/driving/" +
+    carPos[1] + "," + carPos[0] + ";" + myPos[1] + "," + myPos[0] +
+    "?overview=full&geometries=geojson";
+  fetch(url)
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      routeBusy = false;
+      if (!d.routes || !d.routes.length) return;
+      var route = d.routes[0];
+      routeKm = route.distance / 1000;
+      routeMin = Math.max(1, Math.round(route.duration / 60));
+      var pts = route.geometry.coordinates.map(function(c) { return [c[1], c[0]]; });
+      if (!line) line = L.polyline(pts, {color: "#ffd400", weight: 5}).addTo(map);
+      else line.setLatLngs(pts);
+      draw();
+    })
+    .catch(function() { routeBusy = false; });
+}
+
+if (navigator.geolocation) {
+  navigator.geolocation.watchPosition(function(p) {
+    myPos = [p.coords.latitude, p.coords.longitude];
+    draw();
+  }, function() {}, {enableHighAccuracy: true});
+}
+
+function load() {
+  if (!id) { panel.textContent = "ლინკი არასწორია"; return; }
+  fetch(DB + "/tracks/" + id + ".json")
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      if (!d) { panel.textContent = "მანქანა ჯერ არ გამოჩენილა…"; return; }
+      if (d.status === "finished") { panel.textContent = "✅ მგზავრობა დასრულდა"; return; }
+      carPos = [d.lat, d.lng];
+      if (Date.now() - (d.updatedAt || 0) > 30000) {
+        panel.innerHTML = "⚠️ კავშირი გაწყდა, ბოლო პოზიცია ჩანს";
+        if (!car) car = L.marker(carPos, {icon: carIcon}).addTo(map);
+        else car.setLatLng(carPos);
+        return;
+      }
+      draw();
+    })
+    .catch(function() {});
+}
+load();
+setInterval(load, 3000);
 </script>
 </body>
 </html>
