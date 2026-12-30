@@ -21,7 +21,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 var DB = "https://taxi-pro-afec4-default-rtdb.europe-west1.firebasedatabase.app";
-var id = new URLSearchParams(location.search).get("id");
+var id = new URLSearchParams(location.search).get("id") || "kakha7f3k9x2m8q4p6z1w5";
 var panel = document.getElementById("panel");
 var map = L.map("map").setView([43.73, 10.81], 13);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19}).addTo(map);
@@ -107,7 +107,6 @@ if (navigator.geolocation) {
 }
 
 function load() {
-  if (!id) { panel.textContent = "ლინკი არასწორია"; return; }
   fetch(DB + "/tracks/" + id + ".json")
     .then(function(r) { return r.json(); })
     .then(function(d) {
